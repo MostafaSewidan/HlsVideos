@@ -7,8 +7,6 @@
             'primary' => config('hls-videos.storage_stream_domain'),
             'backup' => $cdnFallback['backup_domain'] ?? null,
         ],
-        'fragTtfbMs' => (int) ($cdnFallback['fragment_first_byte_timeout_ms'] ?? 8000),
-        'nativeStallSeconds' => (int) ($cdnFallback['native_stall_seconds'] ?? 12),
         'probeTimeoutMs' => (int) ($cdnFallback['thumb_probe_timeout_ms'] ?? 2000),
         'probePath' => ltrim((string) ($cdnFallback['probe_path'] ?? 'cdn-probe.gif'), '/'),
         'probeMaxMs' => (int) ($cdnFallback['probe_max_ms'] ?? 8000),
@@ -22,10 +20,10 @@
 <script>
     /*
      * CDN fallback: Cloudflare (primary) -> our backup server (backup).
-     * Both CDNs serve the same paths, so switching is just swapping the host.
-     * Every video page starts on Cloudflare. On the first failure it moves to
-     * the backup for the rest of this page and never goes back. Opening the video
-     * again (or another video) starts on Cloudflare again.
+     * Both CDNs serve the same paths, so using the backup is just swapping the host.
+     * The CDN is picked once, before the video loads (chooseStartCdn), and stays
+     * for the whole page. Nothing switches CDN while the video plays. Opening the
+     * video again (or another video) runs the test again.
      */
     const CdnFallback = (function(cfg) {
         let current = 'primary';
@@ -73,7 +71,8 @@
             }
         }
 
-        // Moves to the backup, once. Returns false when already on it.
+        // Moves to the backup, once (only chooseStartCdn calls it). Returns false
+        // when already on it.
         function switchCdn(details) {
             if (window.PlayerLog) PlayerLog.add(canSwitch() ? 'cdn.switch' : 'cdn.switch_refused', details || null);
             if (!canSwitch()) return false;
@@ -118,7 +117,6 @@
                 enabled: cfg.enabled,
                 primary: cfg.hosts.primary,
                 backup: cfg.hosts.backup,
-                fragTtfbMs: cfg.fragTtfbMs,
                 probeTimeoutMs: cfg.probeTimeoutMs,
                 reports: !!cfg.reportUrl
             });
@@ -138,80 +136,7 @@
         };
     })(@json($cdnConfig));
 
-    // Native players (iOS / mp4): swap the source and continue from the same second.
-    function reloadNativeSource(video, newSrc) {
-        const position = video.currentTime || 0;
-        const wasPlaying = !video.paused || video.autoplay;
-        video.addEventListener('loadedmetadata', function() {
-            if (position > 0) video.currentTime = position;
-            if (wasPlaying) video.play().catch(function() {});
-        }, {
-            once: true
-        });
-        video.src = newSrc;
-        video.load();
-    }
-
-    // Watches a native <video> and switches CDN on a network error, or when it
-    // hangs while the viewer wants it playing. getSource() returns the source
-    // for the current CDN.
-    function watchNativeCdn(video, player, getSource) {
-        if (!CdnFallback.enabled) return function() {};
-
-        const stallMs = Math.max(3, CdnFallback.config.nativeStallSeconds) * 1000;
-        let stallTimer = null;
-        let hasPlayed = false;
-
-        function trySwitch(reason) {
-            clearTimeout(stallTimer);
-            if (!CdnFallback.switchCdn({
-                    reason: reason,
-                    player: player,
-                    url: video.currentSrc || null,
-                    httpStatus: null,
-                    position: video.currentTime || 0
-                })) return;
-            reloadNativeSource(video, getSource());
-        }
-
-        // Only while the viewer wants it playing: iOS loads nothing before "play",
-        // so a timer started on page load would switch for no reason.
-        function armStall(reason) {
-            if (video.paused || !CdnFallback.canSwitch()) return;
-            clearTimeout(stallTimer);
-            stallTimer = setTimeout(function() {
-                if (!video.paused) trySwitch(reason);
-            }, stallMs);
-        }
-
-        video.addEventListener('error', function() {
-            const err = video.error;
-            // 2 = MEDIA_ERR_NETWORK, 4 = MEDIA_ERR_SRC_NOT_SUPPORTED (also what a failed load looks like)
-            if (err && (err.code === 2 || err.code === 4)) trySwitch('native_error_' + err.code);
-        });
-        video.addEventListener('play', function() {
-            if (!hasPlayed) armStall('native_startup_timeout');
-        });
-        video.addEventListener('waiting', function() {
-            armStall(hasPlayed ? 'native_stalled' : 'native_startup_timeout');
-        });
-        video.addEventListener('stalled', function() {
-            armStall(hasPlayed ? 'native_stalled' : 'native_startup_timeout');
-        });
-        ['playing', 'timeupdate'].forEach(function(evt) {
-            video.addEventListener(evt, function() {
-                if (!video.paused && video.currentTime > 0) hasPlayed = true;
-                clearTimeout(stallTimer);
-            });
-        });
-        video.addEventListener('pause', function() {
-            clearTimeout(stallTimer);
-        });
-
-        return trySwitch;
-    }
-
-    // Picks the CDN to start on, before the video loads: probePath is requested
+    // Picks the CDN for this page, before the video loads: probePath is requested
     // from both CDNs at the same time.
     // - Cloudflare answers                              -> start on Cloudflare,
     // - the backup answers, and Cloudflare doesn't

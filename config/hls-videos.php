@@ -183,32 +183,27 @@ return [
     | CDN fallback (Cloudflare -> backup server)
     |--------------------------------------------------------------------------
     | Some networks in Egypt can't reach the Cloudflare stream domain
-    | (storage_stream_domain). When segments fail to load there, the player
-    | switches to backup_domain (our nginx cache server, same paths) and
-    | keeps playing from the same second. It stays on backup_domain until the
-    | page is closed; every new video page starts on the primary CDN again.
+    | (storage_stream_domain). Before the video loads, the player tests both
+    | CDNs and picks one for the whole page: Cloudflare, or backup_domain (our
+    | nginx cache server, same paths). Nothing switches CDN while the video
+    | plays. Every new video page runs the test again.
     |
-    | backup_domain                   empty = no fallback at all.
-    | fragment_first_byte_timeout_ms  how long hls.js waits for a segment's first
-    |                                 byte before treating the CDN as failing.
-    | native_stall_seconds            iOS/Safari: how long playback may hang
-    |                                 before switching.
+    | backup_domain  empty = no fallback at all.
     |
-    | report: every switch is POSTed by the player to /hls/videos/cdn-switch,
-    | then sent from the queue as a signed webhook to steps_monitoring.
+    | report: every time the test picks the backup, the player POSTs it to
+    | /hls/videos/cdn-switch, then it is sent from the queue as a signed webhook
+    | to steps_monitoring.
     |   middleware   route middleware. Must NOT include CSRF/session (no web).
     |   user_guards  guards tried, in order, to find who was watching.
     */
     'cdn_fallback' => [
         'enabled' => (bool) env('HLS_VIDEO_CDN_FALLBACK', true),
         'backup_domain' => env('HLS_VIDEO_STREAM_BACKUP_URL', 'streamer.stepsio.com'),
-        'fragment_first_byte_timeout_ms' => (int) env('HLS_VIDEO_CDN_TTFB_MS', 8000),
-        'native_stall_seconds' => (int) env('HLS_VIDEO_CDN_NATIVE_STALL_SECONDS', 12),
         // Before playing, the page requests probe_path from both CDNs at once.
-        // Cloudflare answers first: start there. The backup answers first: Cloudflare
-        // gets thumb_probe_timeout_ms more, then the student starts on the backup.
+        // Cloudflare answers first: play from it. The backup answers first: Cloudflare
+        // gets thumb_probe_timeout_ms more, then the video plays from the backup.
         // Any answer counts (even a 404): this tests the connection, not the file.
-        // No answer from either within probe_max_ms: start on Cloudflare. 0 = off.
+        // No answer from either within probe_max_ms: play from Cloudflare. 0 = off.
         'thumb_probe_timeout_ms' => (int) env('HLS_VIDEO_CDN_PROBE_MS', 2000),
         'probe_path' => env('HLS_VIDEO_CDN_PROBE_PATH', 'cdn-probe.gif'),
         'probe_max_ms' => (int) env('HLS_VIDEO_CDN_PROBE_MAX_MS', 8000),

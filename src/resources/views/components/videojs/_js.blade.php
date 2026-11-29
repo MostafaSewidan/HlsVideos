@@ -3,7 +3,7 @@
 {{-- First, so a player script that fails to load is logged too. --}}
 @include('hls-videos::components._player-debug')
 
-{{-- Defines CdnFallback, watchNativeCdn and chooseStartCdn (shared with Plyr). --}}
+{{-- Defines CdnFallback and chooseStartCdn (shared with Plyr). --}}
 @include('hls-videos::components._cdn-fallback')
 
 {{-- Every Video.js file must come from the same version (shared chunks). --}}
@@ -69,8 +69,8 @@
             }
         });
 
-        // Test the thumb first: a student who can't reach Cloudflare starts on
-        // the backup right away instead of waiting for a segment timeout.
+        // Test both CDNs first and pick the one to play from. This is the only
+        // CDN decision: playback itself never switches.
         const hasMse = !!(window.MediaSource || window.ManagedMediaSource);
         chooseStartCdn(playerEl.dataset.poster || null, isHls ? (hasMse ? 'hlsjs' : 'native') : 'mp4',
             function(url) {
@@ -90,19 +90,11 @@
         /* ------------------------------------------------------------------ */
 
         function startHls() {
-            // hls.js keeps the playlist url (primary host) on each segment, so the
-            // error alone can't tell which CDN was really hit. Remember it here.
-            const cdnUsedFor = new Map();
-
             const hlsJsConfig = {
                 xhrSetup: function(xhr, url) {
-                    // Segments on a CDN: send them to the CDN in use, with no custom
-                    // headers (they would force a CORS preflight the CDN may refuse).
-                    if (CdnFallback.isCdnUrl(url)) {
-                        cdnUsedFor.set(url, CdnFallback.current());
-                        xhr.open('GET', CdnFallback.rewrite(url), true);
-                        return;
-                    }
+                    // Segments on the CDN get no custom headers: they would force a
+                    // CORS preflight the CDN may refuse.
+                    if (CdnFallback.isCdnUrl(url)) return;
                     @if (! auth('admin')->check())
                         @if (isset($authToken))
                             xhr.setRequestHeader("Authorization", "{{ $authToken }}");
@@ -118,41 +110,7 @@
                 }
             };
 
-            // Only the first-byte timeout is changed, so a CDN that hangs is noticed
-            // sooner. Retry counts stay at hls.js' defaults (4 / 6) for slow devices.
-            if (CdnFallback.enabled) {
-                hlsJsConfig.fragLoadPolicy = {
-                    default: {
-                        maxTimeToFirstByteMs: CdnFallback.config.fragTtfbMs,
-                        maxLoadTimeMs: 120000,
-                        timeoutRetry: {
-                            maxNumRetry: 4,
-                            retryDelayMs: 0,
-                            maxRetryDelayMs: 0
-                        },
-                        errorRetry: {
-                            maxNumRetry: 6,
-                            retryDelayMs: 1000,
-                            maxRetryDelayMs: 8000
-                        }
-                    }
-                };
-            }
-
-            // Switch CDN only when a segment got no answer: it timed out, or the
-            // connection failed (status 0 = blocked / reset), or a 5xx. Not for
-            // requests hls.js cancels itself on a seek (they come as 'aborted', so the
-            // details check skips them), 4xx answers, or an offline device.
-            // Don't check stats.aborted: hls.js sets it on every timeout too.
-            function segmentNeverArrived(data) {
-                if (data.details !== 'fragLoadError' && data.details !== 'fragLoadTimeOut') return false;
-                if (navigator.onLine === false) return false;
-                if (data.details === 'fragLoadTimeOut') return true;
-
-                const status = data.response ? data.response.code : 0;
-                return !status || status >= 500;
-            }
-
+            // Debug logging only: listens to hls.js, changes nothing.
             const hooked = new WeakSet();
 
             function hookEngine() {
@@ -160,56 +118,13 @@
                 if (!hls || hooked.has(hls)) return;
                 hooked.add(hls);
                 PlayerLog.attachHls(hls, 'videojs');
-
-                hls.on('hlsError', function(event, data) {
-                    const failedUrl = (data.frag && data.frag.url) || (data.context && data.context.url) || null;
-                    if (data.type !== 'networkError' || !failedUrl || !CdnFallback.isCdnUrl(failedUrl) ||
-                        !segmentNeverArrived(data)) return;
-
-                    // A request sent to Cloudflare before the switch failing now says
-                    // nothing about the backup. Just carry on.
-                    const usedCdn = cdnUsedFor.get(failedUrl);
-                    if (usedCdn && usedCdn !== CdnFallback.current()) {
-                        if (data.fatal) hls.startLoad(media.currentTime || -1);
-                        return;
-                    }
-
-                    // First failure: move to the backup. hls.js' own retry then goes
-                    // through xhrSetup and lands on the new host.
-                    if (CdnFallback.switchCdn({
-                            reason: data.details,
-                            player: 'hlsjs',
-                            url: failedUrl,
-                            httpStatus: data.response ? data.response.code : null,
-                            position: media.currentTime || 0
-                        })) {
-                        if (data.fatal) hls.startLoad(media.currentTime || -1);
-                    }
-                });
-            }
-
-            // hls.js plays through MSE (Android, desktop, iOS 17.1+). Where it can't,
-            // Video.js plays the playlist natively (older iOS): no engine then, so
-            // the native watcher reloads with ?cdn=backup on failure.
-            let watchingNative = false;
-
-            function onMediaStart() {
-                const src = media.currentSrc || '';
-                if (media.engine) {
-                    hookEngine();
-                } else if (!watchingNative && src && src.indexOf('blob:') !== 0) {
-                    watchingNative = true;
-                    watchNativeCdn(media, 'native', function() {
-                        return CdnFallback.withCdnParam(sourceUrl);
-                    });
-                }
             }
 
             customElements.whenDefined('hlsjs-video').then(function() {
-                ['loadstart', 'loadedmetadata'].forEach(function(evt) {
-                    media.addEventListener(evt, onMediaStart);
-                });
+                media.addEventListener('loadstart', hookEngine);
 
+                // On the backup the url carries ?cdn=backup, and the server writes
+                // backup segment links into every quality playlist.
                 media.source = {
                     src: CdnFallback.withCdnParam(sourceUrl),
                     // The stream url has no .m3u8 extension.
@@ -228,14 +143,7 @@
         /* ------------------------------------------------------------------ */
 
         function startMp4() {
-            if (!CdnFallback.isCdnUrl(sourceUrl)) {
-                media.src = sourceUrl;
-                return;
-            }
             media.src = CdnFallback.rewrite(sourceUrl);
-            watchNativeCdn(media, 'mp4', function() {
-                return CdnFallback.rewrite(sourceUrl);
-            });
         }
 
         /* ------------------------------------------------------------------ */

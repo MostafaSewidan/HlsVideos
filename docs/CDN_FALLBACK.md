@@ -1,9 +1,9 @@
 # CDN fallback (Cloudflare → backup server)
 
 Some networks in Egypt sometimes can't reach the Cloudflare stream domain
-(`storage_stream_domain`, e.g. `stepsio-stream.org`). When that happens the player
-switches the viewer to our backup server (`cdn_fallback.backup_domain`,
-`streamer.stepsio.com`) and keeps playing from the same second.
+(`storage_stream_domain`, e.g. `stepsio-stream.org`). Before a video loads, the
+player tests Cloudflare and our backup server (`cdn_fallback.backup_domain`,
+`streamer.stepsio.com`) and plays the whole video from the one it picked.
 
 The backup is an nginx reverse proxy + cache on a Hetzner server (managed in
 Ploi, site `streamer.stepsio.com`). It pulls from `stepsio-stream.org` (R2 behind
@@ -14,31 +14,31 @@ hostname still points to Bunny, so it must not be used as `backup_domain`.
 ## How it works
 
 Playlists (`index.m3u8`, `vd.m3u8`) and `secret.key` always come from our API.
-Only segments (`.ts`), the poster, and direct mp4 files come from the CDN, so the
-fallback only swaps the CDN host in those URLs.
+Only segments (`.ts`), the poster, and direct mp4 files come from the CDN.
 
-| Player | Switches when | How |
-|---|---|---|
-| hls.js (Android / WebView / desktop) | first segment from a CDN host that times out or gets no answer (`fragLoadPolicy.maxTimeToFirstByteMs` = `fragment_first_byte_timeout_ms`) | `xhrSetup` rewrites the host of every CDN request. hls.js' own retry then goes to the new host. |
-| Native HLS (iOS / Safari) | `<video>` network error, or no progress for `native_stall_seconds` while playing | reloads with `?cdn=backup`. The server then writes backup segment links into `vd.m3u8`, and the master carries the param to every quality. |
-| mp4 (`videoType` ≠ hls) | same as native | swaps the host of the mp4 URL |
-| Poster | image fails to load | swaps the poster host only (a missing thumbnail looks the same as a blocked one, so it doesn't move the video) |
+1. Before the video loads, the page requests `probe_path` (`cdn-probe.gif`) from
+   both CDNs at the same time (`chooseStartCdn` in `_cdn-fallback.blade.php`).
+   Any HTTP answer counts, even a 404: it tests that the host can be reached.
+   - Cloudflare answers: play from Cloudflare.
+   - The backup answers first: Cloudflare gets `thumb_probe_timeout_ms` (2s) more.
+     If it still hasn't answered (or it failed), play from the backup.
+   - Neither answers within `probe_max_ms` (offline): play from Cloudflare.
+2. On the backup:
+   - HLS (hls.js and native iOS): the stream url gets `?cdn=backup`. The server then
+     writes backup segment links into `vd.m3u8`, and the master carries the param
+     to every quality.
+   - mp4 and the poster: the host in the url is swapped.
+3. After that, playback is the player's own code, as it was before the fallback.
+   Nothing watches errors or stalls to switch CDN while playing, and hls.js runs
+   with its default settings. Closing the video and opening it again (or opening
+   another video) runs the test again. Nothing is remembered on the device.
 
-- Every video page starts on Cloudflare. The switch happens once, Cloudflare →
-  backup, and the rest of the video plays from the backup. It never goes back to
-  Cloudflare on the same page. Closing the video and opening it again (or opening
-  another video) starts on Cloudflare again. Nothing is remembered on the device.
-- hls.js switches only when a segment got no answer: a timeout, status 0 (blocked /
-  reset) or 5xx. Requests hls.js cancels itself (every seek does this), 4xx answers,
-  and an offline device don't count. A late failure from a request sent to
-  Cloudflare before the switch is ignored.
-- Custom headers (`Authorization`, `Password`, `Version`) are now sent only to our
-  API, not to CDN hosts. They aren't needed there, and they would force a CORS
-  preflight.
+Custom headers (`Authorization`, `Password`, `Version`) are sent only to our API,
+not to CDN hosts. They aren't needed there, and they would force a CORS preflight.
 
 ## Reporting
 
-Each switch is sent by the player to `POST /hls/videos/cdn-switch` (route
+Every time the test picks the backup, the player sends it to `POST /hls/videos/cdn-switch` (route
 `hls.videos.cdn-switch`, outside the `web` group). `ReportCdnSwitchJob` then sends it
 from the queue as a signed webhook to steps_monitoring `POST /hooks/cdn-switch`
 (`X-Autoscaler-Timestamp`, `X-Autoscaler-Signature: sha256=HMAC("<ts>.<body>")`).
@@ -50,8 +50,9 @@ If the webhook isn't configured, the event is written to the log instead.
 |---|---|---|
 | `enabled` | `HLS_VIDEO_CDN_FALLBACK` | `true` |
 | `backup_domain` | `HLS_VIDEO_STREAM_BACKUP_URL` | `streamer.stepsio.com` (empty = off) |
-| `fragment_first_byte_timeout_ms` | `HLS_VIDEO_CDN_TTFB_MS` | `8000` |
-| `native_stall_seconds` | `HLS_VIDEO_CDN_NATIVE_STALL_SECONDS` | `12` |
+| `thumb_probe_timeout_ms` | `HLS_VIDEO_CDN_PROBE_MS` | `2000` (0 = no test, always Cloudflare) |
+| `probe_path` | `HLS_VIDEO_CDN_PROBE_PATH` | `cdn-probe.gif` |
+| `probe_max_ms` | `HLS_VIDEO_CDN_PROBE_MAX_MS` | `8000` |
 | `report.enabled` | `HLS_VIDEO_CDN_REPORT` | `true` |
 | `report.middleware` | – | `['throttle:30,1']`. Never `web`. |
 | `report.user_guards` | – | `[]` (base_backend: `['api-client']`) |
@@ -82,6 +83,6 @@ site `streamer.stepsio.com` → nginx config).
 - Check: `curl -I https://streamer.stepsio.com/<path to a segment>` twice. Expect
   `200`, `access-control-allow-origin: *`, and `x-cache: MISS` then `HIT`.
 - Test: block `stepsio-stream.org` (DevTools → Network request blocking, or
-  `/etc/hosts`) and play a video. Expect a single `[CDN] switching primary -> backup`
-  in the console, playback continuing from `streamer.stepsio.com`, and one event in
-  steps_monitoring.
+  `/etc/hosts`) and open a video. Expect a single `[CDN] switching primary -> backup`
+  in the console about 2s after the page opens, the whole video playing from
+  `streamer.stepsio.com`, and one event in steps_monitoring.

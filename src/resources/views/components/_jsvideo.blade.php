@@ -1,6 +1,7 @@
 {{-- First, so a player script that fails to load is logged too. --}}
 @include('hls-videos::components._player-debug')
-<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+{{-- Pinned: @latest changed hls.js for every student, untested, on each release. --}}
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.3"></script>
 <script src="https://cdn.plyr.io/3.7.8/plyr.polyfilled.js"></script>
 
 @include('hls-videos::components._cdn-fallback')
@@ -122,25 +123,22 @@
 
     async function videoPlayerIoRun(source = null) {
         const video = document.getElementById("player");
-        const videoSource = source ?? video.querySelector("source").src;
+        // The CDN is picked once, before playing (chooseStartCdn). On the backup the
+        // master url carries ?cdn=backup, and the server writes backup segment links
+        // into every quality playlist. Nothing below switches CDN while playing.
+        const videoSource = CdnFallback.withCdnParam(source ?? video.querySelector("source").src);
 
         // Try HLS.js first (works in most WebViews)
         if (Hls.isSupported()) {
 
-            // hls.js keeps the playlist url (primary host) on each segment, so the
-            // error alone can't tell which CDN was really hit. Remember it here.
-            const cdnUsedFor = new Map();
-
-            const hlsConfig = {
-                xhrSetup: function(xhr, url) {
-                    // Segments on a CDN: send them to the CDN in use, with no custom
-                    // headers (they would force a CORS preflight the CDN may refuse).
-                    if (CdnFallback.isCdnUrl(url)) {
-                        cdnUsedFor.set(url, CdnFallback.current());
-                        xhr.open('GET', CdnFallback.rewrite(url), true);
-                        return;
-                    }
-                    @if (! auth('admin')->check())
+            @if (auth('admin')->check())
+                const hls = new Hls();
+            @else
+                const hls = new Hls({
+                    xhrSetup: function(xhr, url) {
+                        // Segments on the CDN get no custom headers: they would force a
+                        // CORS preflight the CDN may refuse.
+                        if (CdnFallback.isCdnUrl(url)) return;
                         @if (isset($authToken))
                             xhr.setRequestHeader("Authorization",
                                 "{{ isset($authToken) ? $authToken : null }}");
@@ -153,50 +151,9 @@
                             xhr.setRequestHeader("Version", "{{ isset($version) ? $version : null }}");
                         @endif
                         xhr.setRequestHeader("Accept", "application/json");
-                    @endif
-                }
-            };
-
-            // Only the first-byte timeout is changed, so a CDN that hangs is noticed
-            // sooner. Retry counts stay at hls.js' defaults (4 / 6): slow, old tablets
-            // need them, and fewer retries stop playback for good on a bad segment.
-            if (CdnFallback.enabled) {
-                hlsConfig.fragLoadPolicy = {
-                    default: {
-                        maxTimeToFirstByteMs: CdnFallback.config.fragTtfbMs,
-                        maxLoadTimeMs: 120000,
-                        timeoutRetry: {
-                            maxNumRetry: 4,
-                            retryDelayMs: 0,
-                            maxRetryDelayMs: 0
-                        },
-                        errorRetry: {
-                            maxNumRetry: 6,
-                            retryDelayMs: 1000,
-                            maxRetryDelayMs: 8000
-                        }
                     }
-                };
-            }
-
-            // Switch CDN only when a segment request got no answer: it timed out,
-            // or the connection failed (status 0 = blocked / reset). Not for:
-            // - requests hls.js cancels itself on a seek (those come as 'aborted',
-            //   so the details check below already skips them),
-            // - real answers like 404 / 403 (the other CDN has the same files),
-            // - the viewer being offline (the other CDN won't help either).
-            // Don't check stats.aborted: hls.js sets it on every timeout too.
-            function segmentNeverArrived(data) {
-                if (data.details !== Hls.ErrorDetails.FRAG_LOAD_ERROR &&
-                    data.details !== Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) return false;
-                if (navigator.onLine === false) return false;
-                if (data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) return true;
-
-                const status = data.response ? data.response.code : 0;
-                return !status || status >= 500;
-            }
-
-            const hls = new Hls(hlsConfig);
+                });
+            @endif
             PlayerLog.attachHls(hls, 'plyr');
 
             hls.loadSource(videoSource);
@@ -212,42 +169,9 @@
             });
 
             hls.on(Hls.Events.ERROR, function(event, data) {
-                const failedUrl = (data.frag && data.frag.url) || (data.context && data.context.url) || null;
-                const isCdnFailure = data.type === Hls.ErrorTypes.NETWORK_ERROR &&
-                    failedUrl && CdnFallback.isCdnUrl(failedUrl) &&
-                    segmentNeverArrived(data);
-
-                // A request sent to the old CDN before the switch (e.g. one that hung
-                // until its timeout) failing now says nothing about the CDN in use.
-                // Without this check it would switch us back to the blocked CDN.
-                const usedCdn = failedUrl ? cdnUsedFor.get(failedUrl) : undefined;
-                if (isCdnFailure && usedCdn && usedCdn !== CdnFallback.current()) {
-                    if (data.fatal) hls.startLoad(video.currentTime || -1);
-                    return;
-                }
-
-                // First segment failure on a CDN: move to the other one. hls.js'
-                // own retry then goes through xhrSetup and lands on the new host.
-                if (isCdnFailure && CdnFallback.switchCdn({
-                        reason: data.details,
-                        player: 'hlsjs',
-                        url: failedUrl,
-                        httpStatus: data.response ? data.response.code : null,
-                        position: video.currentTime || 0
-                    })) {
-                    if (data.fatal) hls.startLoad(video.currentTime || -1);
-                    return;
-                }
-
                 if (data.fatal) {
-                    console.error('Fatal HLS error:', data);
-                    // Hand over to the browser's own HLS player only where one exists
-                    // (Safari, new Chrome). Android WebViews / tablets have none, so
-                    // destroying hls.js there would just leave a dead player.
-                    if (video.canPlayType('application/vnd.apple.mpegurl')) {
-                        hls.destroy();
-                        fallbackToNative(videoSource);
-                    }
+                    console.error('Fatal HLS error, falling back to native:', data);
+                    fallbackToNative(videoSource);
                 }
             });
         }
@@ -256,21 +180,18 @@
             PlayerLog.add('player.native', { reason: 'no_hlsjs_support' });
 
             // Parse manifest to get quality levels
-            const qualities = await parseM3U8Manifest(CdnFallback.withCdnParam(videoSource));
+            const qualities = await parseM3U8Manifest(videoSource);
 
             // Set initial source
-            video.src = CdnFallback.withCdnParam(videoSource);
+            video.src = videoSource;
 
+            // once: a quality change loads a new src (and fires this again), and
+            // must not set up the player a second time.
             video.addEventListener("loadedmetadata", () => {
                 const qualityHeights = qualities.map(q => q.height);
                 initPlyr(qualityHeights, null, qualities);
             }, {
                 once: true
-            });
-
-            watchNativeCdn(video, 'native', function() {
-                const quality = qualities.find(q => q.height === video.dataset.quality * 1);
-                return CdnFallback.withCdnParam(quality && quality.url ? quality.url : videoSource);
             });
         }
     }
@@ -281,20 +202,17 @@
 
         if (video.canPlayType("application/vnd.apple.mpegurl")) {
 
-            const qualities = await parseM3U8Manifest(CdnFallback.withCdnParam(videoSource));
+            const qualities = await parseM3U8Manifest(videoSource);
 
-            video.src = CdnFallback.withCdnParam(videoSource);
+            video.src = videoSource;
 
+            // once: a quality change loads a new src (and fires this again), and
+            // must not set up the player a second time.
             video.addEventListener("loadedmetadata", () => {
                 const qualityHeights = qualities.map(q => q.height);
                 initPlyr(qualityHeights, null, qualities);
             }, {
                 once: true
-            });
-
-            watchNativeCdn(video, 'native', function() {
-                const quality = qualities.find(q => q.height === video.dataset.quality * 1);
-                return CdnFallback.withCdnParam(quality && quality.url ? quality.url : videoSource);
             });
         }
     }
@@ -440,8 +358,8 @@
             const isHls = videoType === 'hls';
             const player = isHls ? (Hls.isSupported() ? 'hlsjs' : 'native') : 'mp4';
 
-            // Test both CDNs first: a student who can't reach Cloudflare starts on
-            // the backup right away instead of waiting for a segment timeout.
+            // Test both CDNs first and pick the one to play from. This is the only
+            // CDN decision: playback itself never switches.
             chooseStartCdn(video.dataset.poster || null, player, function(url) {
                 video.poster = url;
             }).then(function() {
@@ -455,24 +373,15 @@
         }
     });
 
-    // Direct mp4 from the CDN: starts on the CDN picked by the thumb test,
-    // moves to the backup on failure.
+    // Direct mp4 from the CDN: plays from the CDN picked by chooseStartCdn.
     function startMp4(video) {
         const mp4Source = video.querySelector('source');
         if (mp4Source && CdnFallback.isCdnUrl(mp4Source.src)) {
-            const originalSrc = mp4Source.src;
-            const preferred = CdnFallback.rewrite(originalSrc);
-            if (preferred !== originalSrc) {
+            const preferred = CdnFallback.rewrite(mp4Source.src);
+            if (preferred !== mp4Source.src) {
                 mp4Source.src = preferred;
                 video.load();
             }
-            const trySwitch = watchNativeCdn(video, 'mp4', function() {
-                return CdnFallback.rewrite(originalSrc);
-            });
-            // A failing <source> child fires "error" on itself, not on the <video>.
-            mp4Source.addEventListener('error', function() {
-                trySwitch('mp4_source_error');
-            });
         }
         initNativePlayer();
     }
@@ -562,13 +471,17 @@
                         const quality = nativeQualities.find(q => q.height === newQuality);
                         if (quality && quality.url) {
 
-                            video.dataset.quality = newQuality;
-                            video.src = CdnFallback.withCdnParam(quality.url);
-                            video.currentTime = currentTime;
-
-                            if (wasPlaying) {
-                                video.play().catch(e => console.error('Play error:', e));
-                            }
+                            // A new src starts at 0 and can't seek until its metadata
+                            // is in: go back to the same second (and play) only then.
+                            video.addEventListener("loadedmetadata", () => {
+                                video.currentTime = currentTime;
+                                if (wasPlaying) {
+                                    video.play().catch(e => console.error('Play error:', e));
+                                }
+                            }, {
+                                once: true
+                            });
+                            video.src = quality.url;
                         }
                     }
                 }
