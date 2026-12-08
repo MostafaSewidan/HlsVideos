@@ -24,10 +24,10 @@ class EncodeStatus
 
     /** Share of the bar per stage, in order: [from %, to %]. */
     const RANGES = [
-        self::QUEUED => [0, 5],
-        self::DOWNLOAD => [5, 10],
-        self::ANALYZE => [10, 12],
-        self::ENCODE => [12, 95],
+        self::QUEUED => [0, 10],
+        self::DOWNLOAD => [10, 14],
+        self::ANALYZE => [14, 16],
+        self::ENCODE => [16, 95],
         self::UPLOAD => [95, 100],
     ];
 
@@ -42,21 +42,6 @@ class EncodeStatus
         'upload' => self::UPLOAD,
         'finish' => self::UPLOAD,
     ];
-
-    /** What the progress card says for each stage. */
-    public static function label(string $stage): string
-    {
-        return match ($stage) {
-            self::QUEUED => __('جاري تجهيز سيرفر المعالجة'),
-            self::DOWNLOAD => __('جاري تحميل الفيديو على سيرفر المعالجة'),
-            self::ANALYZE => __('جاري تحليل الفيديو'),
-            self::ENCODE => __('جاري تحويل الفيديو للجودات المختلفة'),
-            self::UPLOAD => __('جاري نشر الفيديو على سيرفرات البث'),
-            self::READY => __('الفيديو جاهز'),
-            self::FAILED => __('حصلت مشكلة أثناء معالجة الفيديو'),
-            default => '',
-        };
-    }
 
     public static function stageForStep(string $step): ?string
     {
@@ -99,8 +84,9 @@ class EncodeStatus
     }
 
     /**
-     * What the progress card shows for a video: stage, overall percent, and whether
-     * it is ready (show the player) or failed.
+     * What the progress card shows for a video: overall percent, and whether it is
+     * ready (show the player) or failed. The stage is for the page's logic only;
+     * the card doesn't name it.
      */
     public static function forVideo(HlsVideo $video): array
     {
@@ -123,7 +109,6 @@ class EncodeStatus
     {
         return [
             'stage' => $stage,
-            'label' => self::label($stage),
             'percent' => $percent,
             'is_ready' => $stage === self::READY,
             'is_failed' => $stage === self::FAILED,

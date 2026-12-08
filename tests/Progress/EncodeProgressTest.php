@@ -32,7 +32,7 @@ class EncodeProgressTest extends TestCase
         ]);
         $app['config']->set('cache.default', 'array');
         $app['config']->set('hls-videos.encode_progress.expected_seconds', [
-            'queued' => 120, 'download' => 30, 'analyze' => 15, 'upload' => 45,
+            'queued' => 40, 'download' => 20, 'analyze' => 10, 'upload' => 30,
         ]);
     }
 
@@ -53,17 +53,18 @@ class EncodeProgressTest extends TestCase
     public function a_fake_stage_fills_by_time_but_never_reaches_its_end()
     {
         $this->assertSame(0, EncodeStatus::percent(EncodeStatus::QUEUED, null, 0));
-        $this->assertSame(4, EncodeStatus::percent(EncodeStatus::QUEUED, null, 120));
-        $this->assertSame(4, EncodeStatus::percent(EncodeStatus::QUEUED, null, 100000));
-        $this->assertSame(9, EncodeStatus::percent(EncodeStatus::DOWNLOAD, null, 100000));
+        $this->assertSame(3, EncodeStatus::percent(EncodeStatus::QUEUED, null, 10));
+        $this->assertSame(8, EncodeStatus::percent(EncodeStatus::QUEUED, null, 40));
+        $this->assertSame(9, EncodeStatus::percent(EncodeStatus::QUEUED, null, 100000));
+        $this->assertSame(13, EncodeStatus::percent(EncodeStatus::DOWNLOAD, null, 100000));
         $this->assertSame(99, EncodeStatus::percent(EncodeStatus::UPLOAD, null, 100000));
     }
 
     /** @test */
     public function the_encode_stage_follows_ffmpeg()
     {
-        $this->assertSame(12, EncodeStatus::percent(EncodeStatus::ENCODE, 0, 500));
-        $this->assertSame(53, EncodeStatus::percent(EncodeStatus::ENCODE, 50, 0));
+        $this->assertSame(16, EncodeStatus::percent(EncodeStatus::ENCODE, 0, 500));
+        $this->assertSame(55, EncodeStatus::percent(EncodeStatus::ENCODE, 50, 0));
         $this->assertSame(95, EncodeStatus::percent(EncodeStatus::ENCODE, 100, 0));
         $this->assertSame(95, EncodeStatus::percent(EncodeStatus::ENCODE, 140, 0));
     }
@@ -82,8 +83,8 @@ class EncodeProgressTest extends TestCase
     public function the_card_reads_the_stage_off_the_video()
     {
         $video = $this->video(['encode_stage' => EncodeStatus::ENCODE, 'encode_percent' => 50, 'encode_stage_at' => now()->subMinute()]);
-        $this->assertSame(['stage' => 'encode', 'percent' => 53, 'is_ready' => false, 'is_failed' => false],
-            array_diff_key($video->encode_progress, ['label' => 1]));
+        $this->assertSame(['stage' => 'encode', 'percent' => 55, 'is_ready' => false, 'is_failed' => false],
+            $video->encode_progress);
 
         $failed = $this->video(['encode_stage' => EncodeStatus::FAILED]);
         $this->assertTrue($failed->encode_progress['is_failed']);
@@ -96,10 +97,10 @@ class EncodeProgressTest extends TestCase
     /** @test */
     public function a_video_without_a_stage_is_queued_since_its_last_update()
     {
-        $video = $this->video(['updated_at' => now()->subSeconds(120)]);
+        $video = $this->video(['updated_at' => now()->subSeconds(40)]);
 
         $this->assertSame(EncodeStatus::QUEUED, $video->encode_progress['stage']);
-        $this->assertSame(4, $video->encode_progress['percent']);
+        $this->assertSame(8, $video->encode_progress['percent']);
     }
 
     /** @test */

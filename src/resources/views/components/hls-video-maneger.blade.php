@@ -3,228 +3,83 @@
     <style>
         /* Processing video: the progress card (_encode-progress, HlsEncodeProgress). */
         .hls-encode {
-            --hls-accent: var(--gold-600, #f2b705);
-            --hls-ink: var(--navy, #14213d);
-            border: 1px solid rgba(20, 33, 61, .08);
-            border-radius: 14px;
-            overflow: hidden;
-            background: #fff;
+            padding: 16px 18px;
+            border: 1px solid var(--line, #e9edf1);
+            border-radius: var(--radius-card, 16px);
+            background: var(--surface, #fff);
+            box-shadow: var(--shadow-card, 0 1px 2px rgba(4, 35, 53, .04));
+            color: var(--text, #042335);
             text-align: start;
-            box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
         }
 
         .hls-encode [hidden] {
             display: none !important;
         }
 
-        .hls-encode__media {
-            position: relative;
-            aspect-ratio: 16 / 9;
-            max-height: 320px;
-            width: 100%;
-            overflow: hidden;
-            background: linear-gradient(135deg, #1c2541, #0b132b);
-        }
-
-        .hls-encode__thumb {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            filter: blur(6px) brightness(.5);
-            transform: scale(1.08);
-        }
-
-        .hls-encode__overlay {
-            position: absolute;
-            inset: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            padding: 16px;
-            color: #fff;
-            text-align: center;
-        }
-
-        .hls-encode__percent {
-            direction: ltr;
-            font-size: 46px;
-            font-weight: 700;
-            line-height: 1;
-            font-variant-numeric: tabular-nums;
-        }
-
-        .hls-encode__percent small {
-            font-size: 20px;
-            opacity: .75;
-            margin-inline-start: 2px;
-        }
-
-        .hls-encode__label {
-            font-size: 14px;
-            opacity: .9;
-        }
-
-        .hls-encode__body {
-            padding: 14px 16px 16px;
-        }
-
-        .hls-encode__bar {
-            height: 8px;
-            border-radius: 99px;
-            background: rgba(20, 33, 61, .08);
-            overflow: hidden;
-        }
-
-        .hls-encode__bar span {
-            position: relative;
-            display: block;
-            height: 100%;
-            border-radius: inherit;
-            background: linear-gradient(90deg, var(--hls-accent), #ffd76a);
-            overflow: hidden;
-        }
-
-        .hls-encode__bar span::after {
-            content: '';
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .5), transparent);
-            animation: hlsEncodeShimmer 1.8s linear infinite;
-        }
-
-        .hls-encode__steps {
-            display: flex;
-            justify-content: space-between;
-            gap: 8px;
-            margin: 12px 0 0;
-            padding: 0;
-            list-style: none;
-            font-size: 12.5px;
-            color: #8a94a6;
-        }
-
-        .hls-encode__steps li {
+        .hls-encode__head {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 10px;
+            margin-bottom: 12px;
         }
 
-        .hls-encode__dot {
+        .hls-encode__icon {
             flex: none;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 16px;
-            height: 16px;
-            border: 2px solid #d0d5dd;
-            border-radius: 50%;
-        }
-
-        .hls-encode__steps li.is-active {
-            color: var(--hls-ink);
-            font-weight: 600;
-        }
-
-        .hls-encode__steps li.is-active .hls-encode__dot {
-            border-color: var(--hls-accent);
-            animation: hlsEncodePulse 1.6s ease-out infinite;
-        }
-
-        .hls-encode__steps li.is-done {
-            color: var(--hls-ink);
-        }
-
-        .hls-encode__steps li.is-done .hls-encode__dot {
-            border-color: var(--hls-accent);
-            background: var(--hls-accent);
-        }
-
-        .hls-encode__steps li.is-done .hls-encode__dot::after {
-            content: '';
-            width: 4px;
-            height: 7px;
-            margin-top: -2px;
-            border: solid var(--hls-ink);
-            border-width: 0 2px 2px 0;
-            transform: rotate(45deg);
-        }
-
-        .hls-encode__note {
-            display: flex;
-            align-items: flex-start;
-            gap: 8px;
-            margin-top: 14px;
-            padding: 10px 12px;
+            width: 34px;
+            height: 34px;
             border-radius: 10px;
-            background: rgba(242, 183, 5, .1);
-            color: var(--hls-ink);
-            font-size: 13px;
-            line-height: 1.6;
+            background: rgba(255, 198, 41, .16);
+            color: var(--gold-ink, #c9820a);
+            font-size: 15px;
         }
 
-        .hls-encode__note i {
-            margin-top: 4px;
-            color: var(--hls-accent);
-        }
-
-        .hls-encode__note--failed {
-            background: rgba(217, 45, 32, .08);
-        }
-
-        .hls-encode__note--failed i {
-            color: #d92d20;
-        }
-
-        .hls-encode[data-stage="failed"] .hls-encode__percent,
-        .hls-encode[data-stage="failed"] .hls-encode__bar,
-        .hls-encode[data-stage="failed"] .hls-encode__steps {
-            display: none;
-        }
-
-        .hls-encode[data-stage="failed"] .hls-encode__label {
-            font-size: 16px;
+        .hls-encode__title {
+            flex: 1;
+            font-size: 14px;
             font-weight: 600;
         }
 
-        @media (max-width: 576px) {
-            .hls-encode__percent {
-                font-size: 36px;
-            }
-
-            .hls-encode__steps {
-                font-size: 11px;
-            }
+        .hls-encode__title--failed {
+            color: var(--red-ink, #c0392b);
         }
 
-        @keyframes hlsEncodeShimmer {
-            from {
-                transform: translateX(-100%);
-            }
-
-            to {
-                transform: translateX(100%);
-            }
+        .hls-encode__percent {
+            direction: ltr;
+            font-size: 14px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
         }
 
-        @keyframes hlsEncodePulse {
-            0% {
-                box-shadow: 0 0 0 0 rgba(242, 183, 5, .45);
-            }
-
-            100% {
-                box-shadow: 0 0 0 7px rgba(242, 183, 5, 0);
-            }
+        .hls-encode__track {
+            height: 8px;
+            border-radius: 6px;
+            background: #eef1f4;
+            overflow: hidden;
         }
 
-        @media (prefers-reduced-motion: reduce) {
-            .hls-encode__bar span::after,
-            .hls-encode__steps li.is-active .hls-encode__dot {
-                animation: none;
-            }
+        .hls-encode__track span {
+            display: block;
+            height: 100%;
+            border-radius: inherit;
+            background: var(--grad-gold, linear-gradient(90deg, #ffc629, #f7a70b));
+        }
+
+        .hls-encode__hint {
+            margin: 10px 0 0;
+            font-size: 12.5px;
+            color: var(--muted, #8492a0);
+        }
+
+        .hls-encode[data-stage="failed"] .hls-encode__icon {
+            background: rgba(229, 72, 77, .1);
+            color: var(--red, #e5484d);
+        }
+
+        html[data-theme="dark"] .hls-encode__track {
+            background: rgba(255, 255, 255, .08);
         }
     </style>
     <style>
@@ -2126,11 +1981,10 @@
             });
         }
 
-        // Progress card of a processing video (_encode-progress): polls the stage and
-        // percent (EncodeStatus), eases the number between polls, and swaps in the
-        // player once the video is ready. The server computes the percent.
+        // Progress card of a processing video (_encode-progress): polls the percent
+        // (EncodeStatus, computed on the server), eases the bar between polls, and
+        // swaps in the player once the video is ready.
         const HlsEncodeProgress = (function() {
-            const ORDER = ['queued', 'download', 'analyze', 'encode', 'upload'];
             let root = null;
             let timer = null;
             let frame = null;
@@ -2149,13 +2003,13 @@
 
                 root = el;
                 shown = target = Number(el.dataset.percent) || 0;
-                apply({ stage: el.dataset.stage, percent: target });
+                apply(el.dataset.stage, target);
                 schedule();
             }
 
             function schedule() {
                 if (!root) return;
-                timer = setTimeout(poll, (Number(root.dataset.poll) || 4) * 1000);
+                timer = setTimeout(poll, (Number(root.dataset.poll) || 3) * 1000);
             }
 
             function poll() {
@@ -2164,34 +2018,25 @@
                 $.ajax({ url: root.dataset.progressUrl, method: 'GET', dataType: 'json' })
                     .done(function(state) {
                         if (!root) return;
-                        if (state.is_ready) return finish(state);
+                        if (state.is_ready) return finish();
 
-                        apply(state);
+                        apply(state.stage, state.percent);
                         if (!state.is_failed) schedule();
                     })
                     .fail(schedule);
             }
 
-            function apply(state) {
-                root.dataset.stage = state.stage;
-                if (state.label) root.querySelector('[data-encode-label]').textContent = state.label;
+            function apply(stage, percent) {
+                const failed = stage === 'failed';
+                root.dataset.stage = stage;
+                root.querySelectorAll('[data-encode-processing]').forEach(el => el.hidden = failed);
+                root.querySelectorAll('[data-encode-failed]').forEach(el => el.hidden = !failed);
 
-                const failed = state.stage === 'failed';
-                root.querySelector('[data-encode-note]').hidden = failed;
-                root.querySelector('[data-encode-failed]').hidden = !failed;
-
-                // Never backwards: a stage's fake share is always below the next one's.
+                // Never backwards.
                 if (!failed) {
-                    target = Math.max(target, Number(state.percent) || 0);
+                    target = Math.max(target, Number(percent) || 0);
                     animate();
                 }
-
-                const current = ORDER.indexOf(state.stage);
-                root.querySelectorAll('[data-encode-step]').forEach(function(step) {
-                    const stages = step.dataset.encodeStep.split(',').map(s => ORDER.indexOf(s));
-                    step.classList.toggle('is-done', current > Math.max(...stages));
-                    step.classList.toggle('is-active', stages.includes(current));
-                });
             }
 
             function animate() {
@@ -2215,13 +2060,9 @@
                 root.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', percent);
             }
 
-            function finish(state) {
+            function finish() {
                 clearTimeout(timer);
-                apply({ stage: 'upload', percent: 100, label: state.label });
-                root.querySelectorAll('[data-encode-step]').forEach(function(step) {
-                    step.classList.remove('is-active');
-                    step.classList.add('is-done');
-                });
+                apply('ready', 100);
 
                 // Let the bar reach 100, then show the player in place of the card.
                 const el = root;

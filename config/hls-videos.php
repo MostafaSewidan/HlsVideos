@@ -306,16 +306,17 @@ return [
     /*
     | The dashboard's progress card while a video is processing (EncodeStatus).
     | Only the encode stage is real progress; the others fill by time, towards
-    | the stage's end in about expected_seconds. poll_seconds: how often the
-    | page asks for the latest stage.
+    | the stage's end in about expected_seconds. Kept short on purpose: the bar
+    | should move quickly at the start, so the wait for a server doesn't feel
+    | slow. poll_seconds: how often the page asks for the latest percent.
     */
     'encode_progress' => [
-        'poll_seconds' => (int) env('HLS_ENCODE_PROGRESS_POLL_SECONDS', 4),
+        'poll_seconds' => (int) env('HLS_ENCODE_PROGRESS_POLL_SECONDS', 3),
         'expected_seconds' => [
-            'queued' => (int) env('HLS_ENCODE_PROGRESS_QUEUED_SECONDS', 120),
-            'download' => (int) env('HLS_ENCODE_PROGRESS_DOWNLOAD_SECONDS', 30),
-            'analyze' => (int) env('HLS_ENCODE_PROGRESS_ANALYZE_SECONDS', 15),
-            'upload' => (int) env('HLS_ENCODE_PROGRESS_UPLOAD_SECONDS', 45),
+            'queued' => (int) env('HLS_ENCODE_PROGRESS_QUEUED_SECONDS', 40),
+            'download' => (int) env('HLS_ENCODE_PROGRESS_DOWNLOAD_SECONDS', 20),
+            'analyze' => (int) env('HLS_ENCODE_PROGRESS_ANALYZE_SECONDS', 10),
+            'upload' => (int) env('HLS_ENCODE_PROGRESS_UPLOAD_SECONDS', 30),
         ],
     ],
 
