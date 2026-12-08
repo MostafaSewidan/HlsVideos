@@ -303,6 +303,22 @@ return [
         'url_ttl_minutes' => (int) env('HLS_OFFLINE_DOWNLOAD_TTL', 60),
     ],
 
+    /*
+    | The dashboard's progress card while a video is processing (EncodeStatus).
+    | Only the encode stage is real progress; the others fill by time, towards
+    | the stage's end in about expected_seconds. poll_seconds: how often the
+    | page asks for the latest stage.
+    */
+    'encode_progress' => [
+        'poll_seconds' => (int) env('HLS_ENCODE_PROGRESS_POLL_SECONDS', 4),
+        'expected_seconds' => [
+            'queued' => (int) env('HLS_ENCODE_PROGRESS_QUEUED_SECONDS', 120),
+            'download' => (int) env('HLS_ENCODE_PROGRESS_DOWNLOAD_SECONDS', 30),
+            'analyze' => (int) env('HLS_ENCODE_PROGRESS_ANALYZE_SECONDS', 15),
+            'upload' => (int) env('HLS_ENCODE_PROGRESS_UPLOAD_SECONDS', 45),
+        ],
+    ],
+
     'storages' => [
         'r2' => [
             'disk_name' => 'r2',

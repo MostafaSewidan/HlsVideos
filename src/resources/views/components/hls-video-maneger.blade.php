@@ -1,56 +1,229 @@
 @push('hls-styles')
     <link rel="stylesheet" href="https://releases.transloadit.com/uppy/v3.18.0/uppy.css">
     <style>
-        .loader2 {
-            width: 175px;
-            height: 80px;
-            display: block;
-            margin: auto;
-            background-image: radial-gradient(circle 25px at 25px 25px, #FFF 100%, transparent 0), radial-gradient(circle 50px at 50px 50px, #FFF 100%, transparent 0), radial-gradient(circle 25px at 25px 25px, #FFF 100%, transparent 0), linear-gradient(#FFF 50px, transparent 0);
-            background-size: 50px 50px, 100px 76px, 50px 50px, 120px 40px;
-            background-position: 0px 30px, 37px 0px, 122px 30px, 25px 40px;
-            background-repeat: no-repeat;
+        /* Processing video: the progress card (_encode-progress, HlsEncodeProgress). */
+        .hls-encode {
+            --hls-accent: var(--gold-600, #f2b705);
+            --hls-ink: var(--navy, #14213d);
+            border: 1px solid rgba(20, 33, 61, .08);
+            border-radius: 14px;
+            overflow: hidden;
+            background: #fff;
+            text-align: start;
+            box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+        }
+
+        .hls-encode [hidden] {
+            display: none !important;
+        }
+
+        .hls-encode__media {
             position: relative;
-            box-sizing: border-box;
+            aspect-ratio: 16 / 9;
+            max-height: 320px;
+            width: 100%;
+            overflow: hidden;
+            background: linear-gradient(135deg, #1c2541, #0b132b);
         }
 
-        .loader2::before {
-            content: '';
-            left: 60px;
-            bottom: 18px;
+        .hls-encode__thumb {
             position: absolute;
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-            background-color: #FF3D00;
-            background-image: radial-gradient(circle 8px at 18px 18px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 18px 0px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 0px 18px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 36px 18px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 18px 36px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 30px 5px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 30px 5px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 30px 30px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 5px 30px, #FFF 100%, transparent 0), radial-gradient(circle 4px at 5px 5px, #FFF 100%, transparent 0);
-            background-repeat: no-repeat;
-            box-sizing: border-box;
-            animation: rotationBack 3s linear infinite;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            filter: blur(6px) brightness(.5);
+            transform: scale(1.08);
         }
 
-        .loader2::after {
-            content: '';
-            left: 94px;
-            bottom: 15px;
+        .hls-encode__overlay {
             position: absolute;
-            width: 24px;
-            height: 24px;
-            border-radius: 50%;
-            background-color: #FF3D00;
-            background-image: radial-gradient(circle 5px at 12px 12px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 12px 0px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 0px 12px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 24px 12px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 12px 24px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 20px 3px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 20px 3px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 20px 20px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 3px 20px, #FFF 100%, transparent 0), radial-gradient(circle 2.5px at 3px 3px, #FFF 100%, transparent 0);
-            background-repeat: no-repeat;
-            box-sizing: border-box;
-            animation: rotationBack 4s linear infinite reverse;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 16px;
+            color: #fff;
+            text-align: center;
         }
 
-        @keyframes rotationBack {
+        .hls-encode__percent {
+            direction: ltr;
+            font-size: 46px;
+            font-weight: 700;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .hls-encode__percent small {
+            font-size: 20px;
+            opacity: .75;
+            margin-inline-start: 2px;
+        }
+
+        .hls-encode__label {
+            font-size: 14px;
+            opacity: .9;
+        }
+
+        .hls-encode__body {
+            padding: 14px 16px 16px;
+        }
+
+        .hls-encode__bar {
+            height: 8px;
+            border-radius: 99px;
+            background: rgba(20, 33, 61, .08);
+            overflow: hidden;
+        }
+
+        .hls-encode__bar span {
+            position: relative;
+            display: block;
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, var(--hls-accent), #ffd76a);
+            overflow: hidden;
+        }
+
+        .hls-encode__bar span::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .5), transparent);
+            animation: hlsEncodeShimmer 1.8s linear infinite;
+        }
+
+        .hls-encode__steps {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            margin: 12px 0 0;
+            padding: 0;
+            list-style: none;
+            font-size: 12.5px;
+            color: #8a94a6;
+        }
+
+        .hls-encode__steps li {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .hls-encode__dot {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #d0d5dd;
+            border-radius: 50%;
+        }
+
+        .hls-encode__steps li.is-active {
+            color: var(--hls-ink);
+            font-weight: 600;
+        }
+
+        .hls-encode__steps li.is-active .hls-encode__dot {
+            border-color: var(--hls-accent);
+            animation: hlsEncodePulse 1.6s ease-out infinite;
+        }
+
+        .hls-encode__steps li.is-done {
+            color: var(--hls-ink);
+        }
+
+        .hls-encode__steps li.is-done .hls-encode__dot {
+            border-color: var(--hls-accent);
+            background: var(--hls-accent);
+        }
+
+        .hls-encode__steps li.is-done .hls-encode__dot::after {
+            content: '';
+            width: 4px;
+            height: 7px;
+            margin-top: -2px;
+            border: solid var(--hls-ink);
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+        }
+
+        .hls-encode__note {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            margin-top: 14px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(242, 183, 5, .1);
+            color: var(--hls-ink);
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .hls-encode__note i {
+            margin-top: 4px;
+            color: var(--hls-accent);
+        }
+
+        .hls-encode__note--failed {
+            background: rgba(217, 45, 32, .08);
+        }
+
+        .hls-encode__note--failed i {
+            color: #d92d20;
+        }
+
+        .hls-encode[data-stage="failed"] .hls-encode__percent,
+        .hls-encode[data-stage="failed"] .hls-encode__bar,
+        .hls-encode[data-stage="failed"] .hls-encode__steps {
+            display: none;
+        }
+
+        .hls-encode[data-stage="failed"] .hls-encode__label {
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        @media (max-width: 576px) {
+            .hls-encode__percent {
+                font-size: 36px;
+            }
+
+            .hls-encode__steps {
+                font-size: 11px;
+            }
+        }
+
+        @keyframes hlsEncodeShimmer {
+            from {
+                transform: translateX(-100%);
+            }
+
+            to {
+                transform: translateX(100%);
+            }
+        }
+
+        @keyframes hlsEncodePulse {
             0% {
-                transform: rotate(0deg);
+                box-shadow: 0 0 0 0 rgba(242, 183, 5, .45);
             }
 
             100% {
-                transform: rotate(-360deg);
+                box-shadow: 0 0 0 7px rgba(242, 183, 5, 0);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .hls-encode__bar span::after,
+            .hls-encode__steps li.is-active .hls-encode__dot {
+                animation: none;
             }
         }
     </style>
@@ -1953,9 +2126,119 @@
             });
         }
 
+        // Progress card of a processing video (_encode-progress): polls the stage and
+        // percent (EncodeStatus), eases the number between polls, and swaps in the
+        // player once the video is ready. The server computes the percent.
+        const HlsEncodeProgress = (function() {
+            const ORDER = ['queued', 'download', 'analyze', 'encode', 'upload'];
+            let root = null;
+            let timer = null;
+            let frame = null;
+            let shown = 0;
+            let target = 0;
+
+            function stop() {
+                clearTimeout(timer);
+                cancelAnimationFrame(frame);
+                timer = frame = root = null;
+            }
+
+            function mount(el) {
+                stop();
+                if (!el) return;
+
+                root = el;
+                shown = target = Number(el.dataset.percent) || 0;
+                apply({ stage: el.dataset.stage, percent: target });
+                schedule();
+            }
+
+            function schedule() {
+                if (!root) return;
+                timer = setTimeout(poll, (Number(root.dataset.poll) || 4) * 1000);
+            }
+
+            function poll() {
+                if (!root || !document.body.contains(root)) return stop();
+
+                $.ajax({ url: root.dataset.progressUrl, method: 'GET', dataType: 'json' })
+                    .done(function(state) {
+                        if (!root) return;
+                        if (state.is_ready) return finish(state);
+
+                        apply(state);
+                        if (!state.is_failed) schedule();
+                    })
+                    .fail(schedule);
+            }
+
+            function apply(state) {
+                root.dataset.stage = state.stage;
+                if (state.label) root.querySelector('[data-encode-label]').textContent = state.label;
+
+                const failed = state.stage === 'failed';
+                root.querySelector('[data-encode-note]').hidden = failed;
+                root.querySelector('[data-encode-failed]').hidden = !failed;
+
+                // Never backwards: a stage's fake share is always below the next one's.
+                if (!failed) {
+                    target = Math.max(target, Number(state.percent) || 0);
+                    animate();
+                }
+
+                const current = ORDER.indexOf(state.stage);
+                root.querySelectorAll('[data-encode-step]').forEach(function(step) {
+                    const stages = step.dataset.encodeStep.split(',').map(s => ORDER.indexOf(s));
+                    step.classList.toggle('is-done', current > Math.max(...stages));
+                    step.classList.toggle('is-active', stages.includes(current));
+                });
+            }
+
+            function animate() {
+                cancelAnimationFrame(frame);
+                const from = shown;
+                const started = performance.now();
+
+                (function tick(now) {
+                    const t = Math.min(1, (now - started) / 900);
+                    shown = from + (target - from) * (1 - Math.pow(1 - t, 3));
+                    render(shown);
+                    if (t < 1 && root) frame = requestAnimationFrame(tick);
+                })(started);
+            }
+
+            function render(value) {
+                if (!root) return;
+                const percent = Math.floor(value);
+                root.querySelector('[data-encode-percent]').textContent = percent;
+                root.querySelector('[data-encode-bar]').style.width = value + '%';
+                root.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', percent);
+            }
+
+            function finish(state) {
+                clearTimeout(timer);
+                apply({ stage: 'upload', percent: 100, label: state.label });
+                root.querySelectorAll('[data-encode-step]').forEach(function(step) {
+                    step.classList.remove('is-active');
+                    step.classList.add('is-done');
+                });
+
+                // Let the bar reach 100, then show the player in place of the card.
+                const el = root;
+                setTimeout(function() {
+                    if (root !== el) return;
+                    stop();
+                    $.ajax({ url: el.dataset.optionsUrl, method: 'GET' }).done(setVideoOptionCard);
+                }, 1000);
+            }
+
+            return { mount: mount, stop: stop };
+        })();
+
         function setVideoOptionCard(response) {
             $("#video-options-card").html(response.html);
             $('#video_loader').hide();
+            HlsEncodeProgress.mount(document.querySelector('#video-options-card [data-encode-progress]'));
             if (response.build_uploader)
                 setupVideoUpload();
 

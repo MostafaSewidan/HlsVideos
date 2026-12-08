@@ -41,15 +41,7 @@
             @case(HlsVideos\Models\HlsVideo::UPLOADED)
             @case(HlsVideos\Models\HlsVideo::PROCESSING)
                 <div class="col-md-12">
-                    <center>
-                        <div style="position: relative; display: inline-block; width: 100%;">
-                            <img src="{{ $video->thumb_url }}" alt="" style="width:100%; display: block;">
-                            <div
-                                style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 80%; margin: 0;">
-                                <span class="loader2"></span>
-                            </div>
-                        </div>
-                    </center>
+                    @include('hls-videos::components._encode-progress', ['video' => $video, 'progress' => $video->encode_progress])
                 </div>
             @break
 

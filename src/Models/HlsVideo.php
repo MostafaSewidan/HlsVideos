@@ -5,6 +5,7 @@ namespace HlsVideos\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Storage;
+use HlsVideos\Services\EncodeStatus;
 use HlsVideos\Services\VideoArchiveService;
 use HlsVideos\Services\VideoService;
 use HlsVideos\Services\VideoUsage;
@@ -45,6 +46,8 @@ class HlsVideo extends Model
         'restored_at' => 'datetime',
         'last_active_at' => 'datetime',
         'last_played_at' => 'datetime',
+        'encode_percent' => 'integer',
+        'encode_stage_at' => 'datetime',
     ];
     public $incrementing = false;
     protected $keyType = 'string';
@@ -90,6 +93,22 @@ class HlsVideo extends Model
     public function unArchive(?string $testTarget = null): self
     {
         return app(VideoArchiveService::class)->unArchive($this, $testTarget);
+    }
+
+    /** Stage and percent for the dashboard's progress card (EncodeStatus::forVideo). */
+    public function getEncodeProgressAttribute(): array
+    {
+        return EncodeStatus::forVideo($this);
+    }
+
+    /** Back to the start of the progress bar: the video is waiting for an encoder. */
+    public function markEncodeQueued(): void
+    {
+        $this->forceFill([
+            'encode_stage' => EncodeStatus::QUEUED,
+            'encode_percent' => null,
+            'encode_stage_at' => now(),
+        ])->save();
     }
 
     public function getIsArchivedAttribute(): bool

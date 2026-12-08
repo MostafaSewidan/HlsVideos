@@ -97,6 +97,18 @@ class HlsVideoController extends Controller
         ]);
     }
 
+    /** Polled by the progress card while the video is processing. */
+    public function getProgress($id)
+    {
+        $video = VideoService::findById($id);
+
+        if (! $video) {
+            return response()->json(['message' => 'Video not found'], 404);
+        }
+
+        return response()->json($video->encode_progress);
+    }
+
     public function deleteVideo(Request $request, $id)
     {
         try {

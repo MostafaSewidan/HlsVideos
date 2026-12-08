@@ -27,6 +27,15 @@ class UploadToStepsLocalencoderService implements VideoQualityProcessorInterface
     {
         $nodeUrl = $this->getTheBestNode();
         $this->video = $quality->video;
+
+        // Before the request: the encoder may report its first stage before the
+        // master even answers, and that must not be overwritten with queued.
+        try {
+            $this->video->markEncodeQueued();
+        } catch (\Throwable $e) {
+            \Log::warning('Could not mark the video queued for encoding', ['video' => $this->video->id, 'message' => $e->getMessage()]);
+        }
+
         $stream_data = $this->video->stream_data;
         $stream_data['incode_url'] = $nodeUrl;
         $this->video->update([

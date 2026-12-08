@@ -86,6 +86,7 @@ Route::middleware($middleware)->group(function () {
             Route::post('upload-from-server/{videoId}', [HlsVideoController::class, 'uploadFromServer'])->name('upload-from-server');
             Route::post('assign-video-to-module', [HlsVideoController::class, 'assignVideoToModule'])->name('assign-video-to-module');
             Route::get('video-options/{videoId?}', [HlsVideoController::class, 'getOptions'])->name('options');
+            Route::get('video-progress/{videoId}', [HlsVideoController::class, 'getProgress'])->name('progress');
             Route::delete('video-delete/{videoId}', [HlsVideoController::class, 'deleteVideo'])->name('delete');
         });
 

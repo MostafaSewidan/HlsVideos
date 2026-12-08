@@ -2,7 +2,9 @@
 
 namespace HlsVideos\Services;
 
+use HlsVideos\Events\VideoEncodeProgressEvent;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 
 /**
  * Remembers which step an encode is on, so a failure can say where it stopped.
@@ -11,14 +13,26 @@ use Illuminate\Support\Facades\Cache;
  * it; only the exception message reaches the master (failed_reason). A worker
  * timeout kills the process mid-step and leaves only Laravel's generic "run too
  * long" message, so the steps live in the cache, where failed() can read them.
+ *
+ * Each step also fires VideoEncodeProgressEvent when it moves the encode to a new
+ * stage (EncodeStatus), and the encode's percent at most every few seconds: the
+ * encoder reports them to the master for the dashboard's progress bar.
  */
 class EncodeProgress
 {
     protected const TTL_SECONDS = 86400;
 
+    /** Seconds between two reports of the encode percent. */
+    protected const REPORT_EVERY_SECONDS = 5;
+
+    /** videoId => [stage, percent, time] of the last report, for this process. */
+    protected static array $reported = [];
+
     public static function start($videoId, string $step): void
     {
+        unset(self::$reported[$videoId]);
         self::save($videoId, [[$step, time()]]);
+        self::reportStep($videoId, $step);
     }
 
     public static function step($videoId, string $step): void
@@ -26,6 +40,7 @@ class EncodeProgress
         $steps = self::load($videoId);
         $steps[] = [$step, time()];
         self::save($videoId, $steps);
+        self::reportStep($videoId, $step);
     }
 
     /**
@@ -43,10 +58,39 @@ class EncodeProgress
         $steps[$last][2] = $percent;
         $steps[$last][3] = time();
         self::save($videoId, $steps);
+
+        $reported = self::$reported[$videoId] ?? null;
+        if ($reported && $reported[0] === EncodeStatus::ENCODE && $percent > (int) $reported[1]
+            && now()->getTimestamp() - $reported[2] >= self::REPORT_EVERY_SECONDS) {
+            self::report($videoId, EncodeStatus::ENCODE, $percent);
+        }
+    }
+
+    protected static function reportStep($videoId, string $step): void
+    {
+        $stage = EncodeStatus::stageForStep($step);
+        $last = self::$reported[$videoId] ?? null;
+
+        if ($stage && (! $last || $last[0] !== $stage)) {
+            self::report($videoId, $stage, $stage === EncodeStatus::ENCODE ? 0 : null);
+        }
+    }
+
+    protected static function report($videoId, string $stage, ?int $percent): void
+    {
+        self::$reported[$videoId] = [$stage, $percent, now()->getTimestamp()];
+
+        try {
+            Event::dispatch(new VideoEncodeProgressEvent($videoId, $stage, $percent));
+        } catch (\Throwable $e) {
+            // Progress reporting must never break an encode.
+        }
     }
 
     public static function forget($videoId): void
     {
+        unset(self::$reported[$videoId]);
+
         try {
             Cache::forget(self::key($videoId));
         } catch (\Throwable $e) {
