@@ -2085,6 +2085,12 @@
 
             if (response.is_ready) {
                 videoPlayerIoRun(response.video_source)
+
+                // The page may show the video its own way (the v2 lesson page puts an iframe
+                // under the manager): it learns here that the video is ready, without a reload.
+                if (response.video_id) {
+                    document.dispatchEvent(new CustomEvent('hls:video-ready', { detail: { videoId: response.video_id } }));
+                }
             }
         }
 
