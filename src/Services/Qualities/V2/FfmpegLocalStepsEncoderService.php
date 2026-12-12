@@ -5,6 +5,7 @@ namespace HlsVideos\Services\Qualities\V2;
 use HlsVideos\Services\CompressService;
 use HlsVideos\Services\EncodeProgress;
 use HlsVideos\Services\EncodeWatchdog;
+use HlsVideos\Services\Mp4IndexRepair;
 
 use HlsVideos\DTOS\VideoConverted;
 use HlsVideos\Models\HlsVideoQuality;
@@ -47,6 +48,9 @@ class FfmpegLocalStepsEncoderService
         $this->downloadVideoFromUploadedVideosDisk();
 
         EncodeProgress::step($this->video->id, 'probe');
+
+        // Before anything reads the source: a broken index fails the encode mid-way.
+        $this->repairBrokenSourceIndex();
 
         // Probed before a separate-pass normalization re-encodes (and inflates) the file.
         $this->getSourceVideoKbps();
@@ -529,6 +533,41 @@ class FfmpegLocalStepsEncoderService
 
         // Replace original with normalized
         rename($tempOutput, $fullSource);
+    }
+
+    /**
+     * Fixes a source whose MP4 index points at the wrong bytes (see Mp4IndexRepair).
+     * Such a file has a fine thumbnail but fails mid-encode with "Invalid NAL unit
+     * size". Never blocks the encode: on any problem the source is encoded as it is.
+     */
+    protected function repairBrokenSourceIndex(): void
+    {
+        if (! config('hls-videos.repair_broken_mp4_index', true)) {
+            return;
+        }
+
+        $sourcePath = VideoService::getMediaPath()."{$this->video->id}/{$this->video->file_name}";
+        $fullSource = \Storage::disk(config('hls-videos.temp_disk'))->path($sourcePath);
+        $startedAt = microtime(true);
+
+        try {
+            $result = Mp4IndexRepair::repairIfBroken($fullSource);
+        } catch (\Throwable $e) {
+            \Log::warning('MP4 index repair crashed, encoding the source as it is', [
+                'video' => $this->video->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return;
+        }
+
+        $context = ['video' => $this->video->id, 'seconds' => round(microtime(true) - $startedAt, 1)] + $result;
+
+        if ($result['status'] === Mp4IndexRepair::REPAIRED) {
+            \Log::info('Repaired the broken MP4 index of the source', $context);
+        } elseif ($result['status'] === Mp4IndexRepair::FAILED) {
+            \Log::warning('Source has a broken MP4 index that could not be repaired', $context);
+        }
     }
 
     protected function needsNormalization(): bool

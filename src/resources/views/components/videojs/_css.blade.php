@@ -1,5 +1,6 @@
+{{-- The '@' stays inside the echo: an '@' right before an echo makes Blade print the echo as text. --}}
 <link rel="stylesheet"
-    href="https://cdn.jsdelivr.net/npm/@videojs/cdn@{{ config('hls-videos.videojs.version') }}/global.css">
+    href="{{ rtrim(config('hls-videos.npm_cdn', 'https://unpkg.com'), '/') . '/@videojs/cdn@' . config('hls-videos.videojs.version') }}/global.css">
 <style>
     html,
     body {

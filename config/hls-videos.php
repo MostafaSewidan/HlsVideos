@@ -54,6 +54,10 @@ return [
     // student to press play. The WebView may still refuse (no user gesture); the
     // student then presses play as before.
     'autoplay' => (bool) env('HLS_VIDEO_AUTOPLAY', true),
+    // Where the players' npm files (Video.js, hls.js) come from: the base url, with
+    // the package path after it. unpkg = https://unpkg.com,
+    // jsDelivr = https://cdn.jsdelivr.net/npm (was down on 2026-12-12).
+    'npm_cdn' => env('HLS_VIDEO_NPM_CDN', 'https://unpkg.com'),
     'videojs' => [
         'version' => env('HLS_VIDEO_VIDEOJS_VERSION', '10.2.0'),
         'skin' => env('HLS_VIDEO_PLAYER_SKIN', 'neutral'),
@@ -83,6 +87,11 @@ return [
     // Sources above this frame rate are encoded at 30fps. 60 = keep 60fps videos
     // as they are; 30 = also bring 60fps recordings down to 30 (about half the encode time).
     'max_fps' => (int) env("HLS_VIDEO_MAX_FPS", 30),
+
+    // Some uploads have an MP4 index that points at the wrong bytes: the thumbnail
+    // looks fine but the encode fails with "Invalid NAL unit size". The index is
+    // rebuilt from the data before encoding; anything it can't fix is left as is.
+    'repair_broken_mp4_index' => (bool) env("HLS_VIDEO_REPAIR_BROKEN_MP4_INDEX", true),
 
     // Tenants that get a zip of the top quality after conversion. Everyone else
     // has their temp files removed as soon as the video is READY.

@@ -1,4 +1,4 @@
-@php($vjs = 'https://cdn.jsdelivr.net/npm/@videojs/cdn@' . config('hls-videos.videojs.version'))
+@php($vjs = rtrim(config('hls-videos.npm_cdn', 'https://unpkg.com'), '/') . '/@videojs/cdn@' . config('hls-videos.videojs.version'))
 
 {{-- First, so a player script that fails to load is logged too. --}}
 @include('hls-videos::components._player-debug')

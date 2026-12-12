@@ -1,7 +1,7 @@
 {{-- First, so a player script that fails to load is logged too. --}}
 @include('hls-videos::components._player-debug')
 {{-- Pinned: @latest changed hls.js for every student, untested, on each release. --}}
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.3"></script>
+<script src="{{ rtrim(config('hls-videos.npm_cdn', 'https://unpkg.com'), '/') }}/hls.js@1.7.3/dist/hls.min.js"></script>
 <script src="https://cdn.plyr.io/3.7.8/plyr.polyfilled.js"></script>
 
 @include('hls-videos::components._cdn-fallback')
