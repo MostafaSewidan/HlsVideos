@@ -6,6 +6,9 @@
 {{-- Defines CdnFallback and chooseStartCdn (shared with Plyr). --}}
 @include('hls-videos::components._cdn-fallback')
 
+{{-- Defines HlsKeyExchange (shared with Plyr). --}}
+@include('hls-videos::components._key-exchange')
+
 {{-- Every Video.js file must come from the same version (shared chunks). --}}
 <script type="module" src="{{ $vjs }}/i18n.js"></script>
 @if (app()->getLocale() === 'ar')
@@ -24,6 +27,7 @@
 
         const isHls = media.tagName.toLowerCase() === 'hlsjs-video';
         const sourceUrl = media.dataset.src;
+        media.removeAttribute('data-src');
         const AUTOPLAY = @json((bool) config('hls-videos.autoplay', true));
 
         // Plays as soon as there is something to play. The WebView may refuse
@@ -110,13 +114,14 @@
                 }
             };
 
-            // Debug logging only: listens to hls.js, changes nothing.
+            // Before hls.js asks for anything: "loadstart" comes right after it is made.
             const hooked = new WeakSet();
 
             function hookEngine() {
                 const hls = media.engine;
                 if (!hls || hooked.has(hls)) return;
                 hooked.add(hls);
+                HlsKeyExchange.attach(hls);
                 PlayerLog.attachHls(hls, 'videojs');
             }
 
@@ -125,8 +130,9 @@
 
                 // On the backup the url carries ?cdn=backup, and the server writes
                 // backup segment links into every quality playlist.
+                const src = CdnFallback.withCdnParam(sourceUrl);
                 media.source = {
-                    src: CdnFallback.withCdnParam(sourceUrl),
+                    src: HlsKeyExchange.hasMse() ? src : HlsKeyExchange.nativeUrl(src),
                     // The stream url has no .m3u8 extension.
                     type: 'application/x-mpegURL',
                     preferPlayback: 'mse',

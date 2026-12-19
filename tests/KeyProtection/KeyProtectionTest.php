@@ -2,84 +2,17 @@
 
 namespace HlsVideos\Tests\KeyProtection;
 
-use HlsVideos\Models\HlsVideo;
-use HlsVideos\Providers\HlsVideoServiceProvider;
 use HlsVideos\Services\KeyAccessLog;
 use HlsVideos\Services\VideoKeyGuard;
 use HlsVideos\Services\VideoKeyToken;
-use HlsVideos\Services\VideoService;
-use HlsVideos\Tests\Archive\TempDirs;
 use HlsVideos\Transformers\FolderVideoResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Blade;
-use Illuminate\Support\Facades\Redis;
-use Illuminate\Support\Facades\Route;
-use Orchestra\Testbench\TestCase;
 
 /** Walks the urls the way a player does: master playlist -> quality playlist -> key. */
-class KeyProtectionTest extends TestCase
+class KeyProtectionTest extends KeyProtectionTestCase
 {
-    use TempDirs;
-
-    private const VIDEO = '774cb7fd-5b87-41d9-919c-c093a3d9b41b';
-    private const OTHER = '11111111-5b87-41d9-919c-c093a3d9b41b';
-    private const KEY = '0123456789abcdef';
-
-    private FakeRedis $redis;
-
-    /** @var callable|null the app's "who is this account" check */
-    private $account = null;
-
-    protected function getPackageProviders($app)
-    {
-        return [HlsVideoServiceProvider::class];
-    }
-
-    protected function defineEnvironment($app)
-    {
-        $root = $this->tempDir();
-        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
-        $app['config']->set('cache.default', 'array');
-        $app['config']->set('filesystems.disks.stream_test', ['driver' => 'local', 'root' => $root]);
-        $app['config']->set('hls-videos.stream_disk', 'stream_test');
-        $app['config']->set('hls-videos.storage_stream_domain', 'cdn.example.test');
-        $app['config']->set('hls-videos.cdn_fallback.backup_domain', 'backup.example.test');
-        $app['config']->set('hls-videos.access_route_stream', 'stream');
-        $app['config']->set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
-        $app->instance('currentTenant', (object) ['id' => 3, 'media_folder' => 'acme', 'subdomain' => 'acme']);
-
-        foreach ([self::VIDEO, self::OTHER] as $id) {
-            @mkdir("$root/acme/$id/720", 0777, true);
-            file_put_contents("$root/acme/$id/index.m3u8", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\nhttp://localhost/api/vd/$id/stream/720/vd.m3u8\n");
-            file_put_contents("$root/acme/$id/720/vd.m3u8", "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://old.test/api/vd/$id/stream/720/secret.key\",IV=0x1\n#EXTINF:10,\nindex-720-1-0-000.ts\n#EXT-X-ENDLIST\n");
-        }
-    }
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->redis = new FakeRedis;
-        Redis::shouldReceive('connection')->andReturn($this->redis);
-
-        // What the app's stream route does.
-        Route::get('api/vd/{id}/stream/{quality?}/{file?}', function (Request $request, $id, $quality = null, $file = null) {
-            if ($file === 'secret.key') {
-                VideoKeyGuard::checkKey($request, $id, $this->account);
-
-                return VideoService::keyResponse($this->video($id));
-            }
-
-            return VideoService::getStreamFileContent($id, $quality, $file, access: VideoKeyGuard::checkPlaylist($request, $id, $this->account));
-        })->name('stream');
-    }
-
-    protected function tearDown(): void
-    {
-        Carbon::setTestNow();
-        parent::tearDown();
-    }
-
     public function test_it_is_on_unless_switched_off(): void
     {
         $this->assertSame('enforce', VideoKeyGuard::mode());
@@ -202,7 +135,7 @@ class KeyProtectionTest extends TestCase
         [$payload, $signature] = explode('.', $token);
         $forged = rtrim(strtr(base64_encode(json_encode(['p', '3', self::VIDEO, 's:8', time() + 9999])), '+/', '-_'), '=');
 
-        $this->assertSame(['s:7', null], VideoKeyToken::verify($token, VideoKeyToken::PAGE, self::VIDEO));
+        $this->assertSame(['s:7', null], array_slice(VideoKeyToken::verify($token, VideoKeyToken::PAGE, self::VIDEO), 0, 2));
         foreach (["$forged.$signature", $payload, "$payload.", '.', 'x.y.z', ['array'], 'ünicode.x'] as $bad) {
             $this->assertNull(VideoKeyToken::verify($bad, VideoKeyToken::PAGE, self::VIDEO)[0]);
         }
@@ -249,6 +182,7 @@ class KeyProtectionTest extends TestCase
     public function test_both_players_load_the_url_with_the_token(): void
     {
         $this->mode('enforce');
+        config(['hls-videos.key_protection.exchange' => false]);
         foreach (['plyr', 'videojs'] as $player) {
             config(['hls-videos.player' => $player]);
             $html = Blade::render('<x-hls-video :video="$video" viewer="s:7" />', ['video' => $this->video(self::VIDEO)]);
@@ -298,106 +232,5 @@ class KeyProtectionTest extends TestCase
         ] as $ua => $player) {
             $this->assertSame($player, KeyAccessLog::player($ua), $ua);
         }
-    }
-
-    private function mode(string $mode): void
-    {
-        config(['hls-videos.key_protection.mode' => $mode]);
-    }
-
-    private function quality(string $id): string
-    {
-        return "http://localhost/api/vd/$id/stream/720/vd.m3u8";
-    }
-
-    private function key(string $id): string
-    {
-        return "http://localhost/api/vd/$id/stream/720/secret.key";
-    }
-
-    private function lastLine(string $playlist): string
-    {
-        return trim(array_slice(explode("\n", trim($playlist)), -1)[0]);
-    }
-
-    /** The key url a player ends up with, starting from the master url. */
-    private function walkToKey(string $master): string
-    {
-        $quality = $this->lastLine($this->get($master)->assertOk()->getContent());
-        $this->assertStringContainsString('vd.m3u8?', $quality);
-        preg_match('/URI="([^"]+)"/', $this->get($quality)->assertOk()->getContent(), $m);
-
-        return substr($quality, 0, strpos($quality, 'vd.m3u8')).$m[1];
-    }
-
-    private function counted(): array
-    {
-        $counts = [];
-        foreach (KeyAccessLog::counts([now()->format('Ymd')]) as $r) {
-            $counts[$r['target']][$r['outcome']] = ($counts[$r['target']][$r['outcome']] ?? 0) + $r['count'];
-        }
-
-        return $counts;
-    }
-
-    private function video(string $id): HlsVideo
-    {
-        return (new HlsVideo)->forceFill(['id' => $id, 'status' => HlsVideo::READY, 'stream_data' => ['duration' => 60, 'hls_key' => base64_encode(self::KEY), 'hls_key_id' => 'kid']]);
-    }
-}
-
-class FakeRedis
-{
-    public array $data = [];
-    public bool $fails = false;
-
-    public function pipeline(callable $callback)
-    {
-        if ($this->fails) {
-            throw new \RuntimeException('redis is down');
-        }
-        $callback($this);
-    }
-
-    public function hincrby($key, $field, $by)
-    {
-        $this->data[$key][$field] = ($this->data[$key][$field] ?? 0) + $by;
-    }
-
-    public function zincrby($key, $by, $member)
-    {
-        $this->hincrby($key, $member, $by);
-    }
-
-    public function lpush($key, $value)
-    {
-        $this->data[$key] = array_merge([$value], $this->data[$key] ?? []);
-    }
-
-    public function ltrim($key, $start, $stop)
-    {
-        $this->data[$key] = array_slice($this->data[$key], $start, $stop - $start + 1);
-    }
-
-    public function expire($key, $seconds)
-    {
-    }
-
-    public function hgetall($key)
-    {
-        return $this->data[$key] ?? [];
-    }
-
-    public function zrevrange($key, $start, $stop, $options)
-    {
-        $set = $this->data[$key] ?? [];
-        arsort($set);
-
-        return $set;
-    }
-
-    public function lrange($key, $start, $stop)
-    {
-        return $this->data[$key] ?? [];
     }
 }
