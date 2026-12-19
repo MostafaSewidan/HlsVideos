@@ -261,6 +261,9 @@ return [
     |                 enforce = 403 without a good token (default; "on" is the same)
     | page_token_ttl  minutes a player page can load playlists (?pt=)
     | key_token_ttl   minutes a secret.key url works (?kt=)
+    | exchange        true  = the key is sent encrypted to the page that plays the video:
+    |                         a url copied from it doesn't play anywhere else (default)
+    |                 false = the tokens in the urls are enough
     | redis           connection holding the counters, null = don't count
     |
     | The app's stream route must call VideoKeyGuard, and give <x-hls-video> its
@@ -270,6 +273,7 @@ return [
         'mode' => env('HLS_KEY_PROTECTION', 'enforce'),
         'page_token_ttl' => (int) env('HLS_KEY_PAGE_TTL_MINUTES', 360),
         'key_token_ttl' => (int) env('HLS_KEY_TOKEN_TTL_MINUTES', 10),
+        'exchange' => env('HLS_KEY_EXCHANGE', true),
         'redis' => env('HLS_KEY_PROTECTION_REDIS', 'default'),
         'keep_days' => 14,
     ],

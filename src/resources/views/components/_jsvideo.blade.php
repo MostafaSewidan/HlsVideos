@@ -5,6 +5,9 @@
 <script src="https://cdn.plyr.io/3.7.8/plyr.polyfilled.js"></script>
 
 @include('hls-videos::components._cdn-fallback')
+
+{{-- Defines HlsKeyExchange. --}}
+@include('hls-videos::components._key-exchange')
 @php
     $videoType = isset($videoType) ? $videoType : 'hls';
 @endphp
@@ -123,10 +126,13 @@
 
     async function videoPlayerIoRun(source = null) {
         const video = document.getElementById("player");
+        if (!video) return;
+
         // The CDN is picked once, before playing (chooseStartCdn). On the backup the
         // master url carries ?cdn=backup, and the server writes backup segment links
         // into every quality playlist. Nothing below switches CDN while playing.
-        const videoSource = CdnFallback.withCdnParam(source ?? video.querySelector("source").src);
+        const videoSource = CdnFallback.withCdnParam(source ?? video.dataset.src ?? video.querySelector("source").src);
+        video.removeAttribute("data-src");
 
         // Try HLS.js first (works in most WebViews)
         if (Hls.isSupported()) {
@@ -154,6 +160,7 @@
                     }
                 });
             @endif
+            HlsKeyExchange.attach(hls);
             PlayerLog.attachHls(hls, 'plyr');
 
             hls.loadSource(videoSource);
@@ -171,7 +178,7 @@
             hls.on(Hls.Events.ERROR, function(event, data) {
                 if (data.fatal) {
                     console.error('Fatal HLS error, falling back to native:', data);
-                    fallbackToNative(videoSource);
+                    fallbackToNative(HlsKeyExchange.nativeUrl(videoSource));
                 }
             });
         }
@@ -180,10 +187,11 @@
             PlayerLog.add('player.native', { reason: 'no_hlsjs_support' });
 
             // Parse manifest to get quality levels
-            const qualities = await parseM3U8Manifest(videoSource);
+            const nativeSource = HlsKeyExchange.nativeUrl(videoSource);
+            const qualities = await parseM3U8Manifest(nativeSource);
 
             // Set initial source
-            video.src = videoSource;
+            video.src = nativeSource;
 
             // once: a quality change loads a new src (and fires this again), and
             // must not set up the player a second time.

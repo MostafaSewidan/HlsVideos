@@ -17,11 +17,10 @@
     </div>
     <div class="video-overlay-right" onclick="alert('here')"></div> --}}
     {{-- The poster is set by the script once the CDN to use is known (chooseStartCdn). --}}
-    <video id="player" playsinline controls data-poster="{{ $video->thumb_url }}" class="plyr">
-        @if ($videoType === 'hls')
-            <source src="{{ $streamUrl }}"
-                type="application/x-mpegURL" />
-        @else
+    <video id="player" playsinline controls data-poster="{{ $video->thumb_url }}" class="plyr"
+        @if ($videoType === 'hls') data-src="{{ $streamUrl }}" @endif>
+        {{-- Not a <source> for HLS: newer Chrome would start playing it by itself, next to hls.js. --}}
+        @if ($videoType !== 'hls')
             <source src="{{ $video->original_video_link }}" type="video/mp4" />
         @endif
     </video>

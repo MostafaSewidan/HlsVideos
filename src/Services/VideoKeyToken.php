@@ -12,6 +12,13 @@ namespace HlsVideos\Services;
  *   DASHBOARD  ?at=  on the dashboard's player page, for any video of the tenant. Hours.
  *
  * A viewer is "s:{student id}" or "a:{admin id}".
+ *
+ * PAGE and KEY tokens also name the session, which says how the key is sent:
+ *
+ *   random id  one opened player page. The key needs that page's secret (secret(),
+ *              VideoKeyExchange), which is in the page's script and in no url.
+ *   NATIVE     a player that can't run our script: the app's player, iOS without MSE.
+ *   null       no exchange (hls-videos.key_protection.exchange is off): the token is enough.
  */
 class VideoKeyToken
 {
@@ -22,21 +29,34 @@ class VideoKeyToken
     /** The video of a token that is good for every video of the tenant. */
     public const ANY_VIDEO = '*';
 
+    public const NATIVE = 'n';
+
     // Why a token was refused.
     public const MISSING = 'missing';
     public const INVALID = 'invalid';
     public const EXPIRED = 'expired';
     public const OTHER_VIDEO = 'other_video';
 
-    public static function make(string $type, string $videoId, string $viewer, int $minutes): string
+    public static function make(string $type, string $videoId, string $viewer, int $minutes, ?string $session = null): string
     {
-        $payload = static::encode(json_encode([$type, static::tenantId(), $videoId, $viewer, now()->getTimestamp() + 60 * $minutes]));
+        return static::makeUntil(now()->getTimestamp() + 60 * $minutes, $type, $videoId, $viewer, $session);
+    }
+
+    /** @param  int  $expires  unix time */
+    public static function makeUntil(int $expires, string $type, string $videoId, string $viewer, ?string $session = null): string
+    {
+        $data = [$type, static::tenantId(), $videoId, $viewer, $expires];
+        if ($session !== null) {
+            $data[] = $session;
+        }
+        $payload = static::encode(json_encode($data));
 
         return $payload.'.'.static::sign($payload);
     }
 
     /**
-     * @return array{0: ?string, 1: ?string} [viewer, null] when the token is good, [null, reason] when it is not
+     * @return array{0: ?string, 1: ?string, 2?: ?string, 3?: int}
+     *         [viewer, null, session, expires] when the token is good, [null, reason] when it is not
      */
     public static function verify($token, string $type, string $videoId): array
     {
@@ -50,7 +70,7 @@ class VideoKeyToken
         }
 
         $data = json_decode((string) base64_decode(strtr($parts[0], '-_', '+/')), true);
-        if (! is_array($data) || count($data) !== 5) {
+        if (! is_array($data) || ! in_array(count($data), [5, 6], true)) {
             return [null, self::INVALID];
         }
 
@@ -65,7 +85,18 @@ class VideoKeyToken
             return [null, self::EXPIRED];
         }
 
-        return [$viewer, null];
+        return [$viewer, null, $data[5] ?? null, $expires];
+    }
+
+    public static function newSession(): string
+    {
+        return bin2hex(random_bytes(8));
+    }
+
+    /** The secret of one player page, worked out again on every request instead of stored. */
+    public static function secret(string $videoId, string $session): string
+    {
+        return static::sign(implode('|', ['secret', static::tenantId(), $videoId, $session]));
     }
 
     public static function tenantId(): string
@@ -80,7 +111,8 @@ class VideoKeyToken
         return static::encode(hash_hmac('sha256', $payload, 'hls-key-protection|'.config('app.key'), true));
     }
 
-    private static function encode(string $bytes): string
+    /** base64url */
+    public static function encode(string $bytes): string
     {
         return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
     }

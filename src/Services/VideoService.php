@@ -406,14 +406,26 @@ class VideoService
     /**
      * The video's AES-128 key (16 bytes), for the stream's secret.key and the
      * offline download's key endpoint. Callers check who is asking first.
+     * $access comes from VideoKeyGuard::checkKey: our player page gets the key
+     * encrypted for it (VideoKeyExchange).
      */
-    static function keyResponse(HlsVideo $video)
+    static function keyResponse(HlsVideo $video, ?VideoAccess $access = null)
     {
         if (! isset($video->stream_data['hls_key'])) {
             abort(404);
         }
 
-        return response(base64_decode($video->stream_data['hls_key']), 200)
+        $key = base64_decode($video->stream_data['hls_key']);
+        if ($access?->clientKey !== null) {
+            try {
+                $key = VideoKeyExchange::encryptFor($access->clientKey, $key);
+            } catch (\Throwable $e) {
+                // The player also reads a plain key: better that than no video.
+                \Log::warning("Could not encrypt the key of video {$video->id}: ".$e->getMessage());
+            }
+        }
+
+        return response($key, 200)
             ->header('Content-Type', 'application/octet-stream')
             ->header('Content-Disposition', 'inline; filename="key.key"')
             ->header('Cache-Control', 'no-store');
@@ -507,7 +519,7 @@ class VideoService
     /** Relative to the quality playlist. Its token is new on every read, so a copied key url dies in minutes. */
     private static function keyUri($videoId, ?VideoAccess $access): string
     {
-        $token = $access ? VideoKeyGuard::keyToken((string) $videoId, $access->viewer) : null;
+        $token = $access ? VideoKeyGuard::keyToken((string) $videoId, $access->viewer, $access->session) : null;
 
         return $token === null ? 'secret.key' : VideoKeyGuard::withQuery('secret.key', 'kt', $token);
     }

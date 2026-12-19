@@ -25,6 +25,9 @@ class Video extends Component
     /** The master playlist, with the viewer's page token when key protection is on. */
     public string $streamUrl;
 
+    /** Only for the page's script, never in a url or an attribute (VideoKeyExchange). */
+    public ?string $keySecret;
+
     /**
      * $debugViewer: who is watching (the student id), so hls-videos:debug-player
      * can log this viewer's player.
@@ -33,7 +36,7 @@ class Video extends Component
     public function __construct(public $video, public $fullScreenStatus = 'on', public $password = null, public $authToken = null, public $version = null, public $debugViewer = null, public $viewer = null)
     {
         $this->playerDebug = PlayerDebug::clientConfig($debugViewer, $video);
-        $this->streamUrl = VideoKeyGuard::streamUrl((string) $video->id, $viewer);
+        [$this->streamUrl, $this->keySecret] = VideoKeyGuard::playerPage((string) $video->id, $viewer);
         $this->videoType = $video->is_support_original ? 'direct' : 'hls';
         $this->videojsSkin = self::VIDEOJS_SKINS[config('hls-videos.videojs.skin')] ?? self::VIDEOJS_SKINS['default'];
     }
