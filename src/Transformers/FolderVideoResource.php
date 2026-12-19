@@ -3,6 +3,7 @@
 namespace HlsVideos\Transformers;
 
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
 
 class FolderVideoResource extends JsonResource
 {
@@ -24,7 +25,8 @@ class FolderVideoResource extends JsonResource
             'file_name' => $this->file_name,
             'original_file_name' => $this->original_file_name,
             'original_steam_quality' => $this->original_steam_quality,
-            'stream_data' => $this->stream_data,
+            // Never the encryption key.
+            'stream_data' => Arr::except($this->stream_data ?? [], ['hls_key', 'hls_key_id']),
 
             'created_at' => date('d-m-Y', strtotime($this->pivot->created_at)),
             'updated_at' => date('d-m-Y', strtotime($this->pivot->updated_at)),
