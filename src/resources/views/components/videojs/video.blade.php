@@ -16,7 +16,7 @@
                     {{-- No picture-in-picture, no casting (Chromecast / AirPlay). --}}
                     <hlsjs-video id="player" playsinline preload="metadata"
                         disablepictureinpicture disableremoteplayback x-webkit-airplay="deny"
-                        data-src="{{ route(config('hls-videos.access_route_stream'), [$video->id]) }}"></hlsjs-video>
+                        data-src="{{ $streamUrl }}"></hlsjs-video>
                 @else
                     <video id="player" playsinline preload="metadata"
                         disablepictureinpicture disableremoteplayback x-webkit-airplay="deny"

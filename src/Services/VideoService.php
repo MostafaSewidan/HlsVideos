@@ -419,7 +419,11 @@ class VideoService
             ->header('Cache-Control', 'no-store');
     }
 
-    static function getStreamFileContent($videoId, $quality = null, $file = null, $domain = null)
+    /**
+     * A playlist (or segment) as the player reads it. $access comes from
+     * VideoKeyGuard::checkPlaylist: the links in the playlist get its tokens.
+     */
+    static function getStreamFileContent($videoId, $quality = null, $file = null, $domain = null, ?VideoAccess $access = null)
     {
         try {
             $path = VideoService::getMediaPath().$videoId;
@@ -460,7 +464,7 @@ class VideoService
                     : config('hls-videos.storage_stream_domain');
                 $newTsFilesUrl = "https://{$storageStreamDomain}/$replacePath/{$quality}";
                 $content = str_replace('index-', "$newTsFilesUrl/index-", $content);
-                $content = preg_replace('/URI="[^"]*secret\.key"/', 'URI="secret.key"', $content);
+                $content = preg_replace('/URI="[^"]*secret\.key"/', 'URI="'.self::keyUri($videoId, $access).'"', $content);
 
             }
 
@@ -478,6 +482,12 @@ class VideoService
                         return $m[1].$query.'cdn=backup';
                     }, $content);
                 }
+
+                if ($access && $access->pageToken !== null) {
+                    $content = preg_replace_callback('/^(?!#)(\S*vd\.m3u8(?:\?\S*)?)(?=\r?$)/m', function ($m) use ($access) {
+                        return VideoKeyGuard::withQuery($m[1], 'pt', $access->pageToken);
+                    }, $content);
+                }
             }
 
             return response($content, 200, [
@@ -492,6 +502,14 @@ class VideoService
             \Log::error("Error getting stream file content: ".$e->getMessage()." - ".$e->getTraceAsString());
             abort(502);
         }
+    }
+
+    /** Relative to the quality playlist. Its token is new on every read, so a copied key url dies in minutes. */
+    private static function keyUri($videoId, ?VideoAccess $access): string
+    {
+        $token = $access ? VideoKeyGuard::keyToken((string) $videoId, $access->viewer) : null;
+
+        return $token === null ? 'secret.key' : VideoKeyGuard::withQuery('secret.key', 'kt', $token);
     }
 
     /**

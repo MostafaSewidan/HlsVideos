@@ -253,6 +253,29 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Key protection: who may read the playlists and secret.key
+    |--------------------------------------------------------------------------
+    | mode            off     = anyone, no tokens in the urls
+    |                 log     = tokens in the urls, nobody refused, every request that
+    |                           would be refused is counted (hls-videos:key-report)
+    |                 enforce = 403 without a good token (default; "on" is the same)
+    | page_token_ttl  minutes a player page can load playlists (?pt=)
+    | key_token_ttl   minutes a secret.key url works (?kt=)
+    | redis           connection holding the counters, null = don't count
+    |
+    | The app's stream route must call VideoKeyGuard, and give <x-hls-video> its
+    | viewer ("s:{student id}" or "a:{admin id}").
+    */
+    'key_protection' => [
+        'mode' => env('HLS_KEY_PROTECTION', 'enforce'),
+        'page_token_ttl' => (int) env('HLS_KEY_PAGE_TTL_MINUTES', 360),
+        'key_token_ttl' => (int) env('HLS_KEY_TOKEN_TTL_MINUTES', 10),
+        'redis' => env('HLS_KEY_PROTECTION_REDIS', 'default'),
+        'keep_days' => 14,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Video archive (R2 -> Hetzner Storage Box)
     |--------------------------------------------------------------------------
     | Runs where rclone is installed and configured (the archive worker), never on
