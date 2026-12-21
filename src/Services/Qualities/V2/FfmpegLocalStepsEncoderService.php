@@ -114,6 +114,10 @@ class FfmpegLocalStepsEncoderService
                 '-maxrate', $videoKbps.'k',
                 '-bufsize', ($videoKbps * 4).'k',
                 '-threads', '0',
+                // Audio from 0: when the source's sound starts late, the gap becomes silence.
+                // Without it the first segments have no audio, and hls.js can't add sound
+                // once playing (bufferAppendError) and the video stops.
+                '-af', 'aresample=async=1:first_pts=0',
             ];
 
             if ($inlineFpsNormalization) {
